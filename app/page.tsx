@@ -216,7 +216,16 @@ function meetingsOverlap(a: Meeting, b: Meeting) {
   );
 }
 
+function eightWeekSession(course: Course) {
+  if (course.level !== "Graduate") return undefined;
+  return course.term.match(/^(8[AB])$|\((8[AB])\)$/i)?.[0].replace(/[()]/g, "").toUpperCase();
+}
+
 function overlaps(a: Course, b: Course) {
+  const sessionA = eightWeekSession(a);
+  const sessionB = eightWeekSession(b);
+  if (sessionA && sessionB && sessionA !== sessionB) return false;
+
   return a.meetings.some((meetingA) =>
     b.meetings.some((meetingB) => meetingsOverlap(meetingA, meetingB)),
   );
