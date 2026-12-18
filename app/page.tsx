@@ -668,31 +668,54 @@ function WeeklyCalendar({ courses, conflictIds }: { courses: Course[]; conflictI
       <div className="calendar-header"><span />{DAYS.map((day) => <strong key={day}>{DAY_NAMES[day].slice(0, 3)}</strong>)}</div>
       <div className="calendar-body" style={{ "--hours": hours.length - 1 } as React.CSSProperties}>
         <div className="time-axis">{hours.map((hour) => <span key={hour} style={{ top: `${((hour * 60 - START) / (END - START)) * 100}%` }}>{hour > 12 ? hour - 12 : hour}{hour >= 12 ? "p" : "a"}</span>)}</div>
-        {DAYS.map((day) => (
-          <div className="day-column" key={day}>
-            {courses.flatMap((course, courseIndex) =>
-              course.meetings.flatMap((meeting, meetingIndex) => {
-                if (!meeting.days.includes(day)) return [];
-                const start = toMinutes(meeting.begin);
-                const end = toMinutes(meeting.end);
-                if (start === null || end === null) return [];
+        {DAYS.map((day) => {
+          const events = courses.flatMap((course, courseIndex) =>
+            course.meetings.flatMap((meeting, meetingIndex) => {
+              if (!meeting.days.includes(day)) return [];
+              const start = toMinutes(meeting.begin);
+              const end = toMinutes(meeting.end);
+              if (start === null || end === null) return [];
+              return [{ course, courseIndex, meeting, meetingIndex, start, end, session: eightWeekSession(course) }];
+            }),
+          );
+          const sessionsByTime = new Map<string, Set<string>>();
+          for (const { start, end, session } of events) {
+            if (!session) continue;
+            const time = `${start}-${end}`;
+            const sessions = sessionsByTime.get(time) ?? new Set<string>();
+            sessions.add(session);
+            sessionsByTime.set(time, sessions);
+          }
+
+          return (
+            <div className="day-column" key={day}>
+              {events.map(({ course, courseIndex, meeting, meetingIndex, start, end, session }) => {
+                const split = session && sessionsByTime.get(`${start}-${end}`)?.size === 2;
                 const top = ((start - START) / (END - START)) * 100;
                 const height = ((end - start) / (END - START)) * 100;
                 const [background, color] = PALETTES[courseIndex % PALETTES.length];
+                const className = [
+                  "calendar-event",
+                  session && "calendar-event-session",
+                  split && `calendar-event-${session.toLowerCase()}`,
+                  conflictIds.has(course.id) && "conflict",
+                ].filter(Boolean).join(" ");
                 return (
                   <div
-                    className={`calendar-event ${conflictIds.has(course.id) ? "conflict" : ""}`}
+                    className={className}
                     key={`${course.id}-${day}-${meetingIndex}`}
                     style={{ top: `${top}%`, height: `${Math.max(height, 4)}%`, background, color }}
-                    title={`${course.code}: ${course.title}`}
+                    title={`${course.code}: ${course.title} · ${meeting.begin}–${meeting.end}${session ? ` · ${session}` : ""}`}
                   >
-                    <strong>{course.code}</strong><span>{meeting.begin}</span>
+                    <strong>{course.code}</strong>
+                    <span>{meeting.begin}</span>
+                    {session && <span className="calendar-session-label">{session}</span>}
                   </div>
                 );
-              }),
-            )}
-          </div>
-        ))}
+              })}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
