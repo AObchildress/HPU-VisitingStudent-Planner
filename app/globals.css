@@ -152,15 +152,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .planner-note { margin: 17px 0 0; color: #88959a; font-size: 9px; line-height: 1.5; text-align: center; }
 .conflict-banner { display: flex; justify-content: space-between; gap: 10px; margin: 13px 0 0; border-radius: 5px; padding: 8px 10px; background: #fff5e5; color: #8b4a00; font-size: 9px; }
 
-.conflict-notification {
+.planner-notifications {
   position: fixed;
   z-index: 100;
   top: 20px;
   right: 20px;
+  display: grid;
+  gap: 8px;
+  width: min(420px, calc(100vw - 40px));
+  pointer-events: none;
+}
+.conflict-notification {
+  pointer-events: auto;
   display: flex;
   align-items: flex-start;
   gap: 18px;
-  width: min(420px, calc(100vw - 40px));
   border: 1px solid #efad57;
   border-left: 5px solid #d56b00;
   border-radius: 8px;
@@ -172,6 +178,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .conflict-notification div { display: grid; gap: 4px; }
 .conflict-notification strong { color: #713b00; font-size: 15px; }
 .conflict-notification span { font-size: 14px; line-height: 1.45; }
+.travel-notification span { font-weight: 750; }
 .conflict-notification button {
   flex: none;
   border: 0;
