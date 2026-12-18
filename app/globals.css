@@ -201,6 +201,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .calendar-event { position: absolute; left: 3px; right: 3px; z-index: 2; min-height: 18px; overflow: hidden; border-radius: 3px; padding: 3px 4px; box-shadow: 0 1px 2px rgba(0,0,0,.05); font-size: 7px; }
 .calendar-event strong, .calendar-event span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar-event strong { font-size: 8px; }
+.calendar-event-session { min-height: 32px; }
+.calendar-event-8a { right: calc(50% + 1px); }
+.calendar-event-8b { left: calc(50% + 1px); }
+.calendar-session-label { font-weight: 700; }
 .calendar-event.conflict { outline: 2px solid var(--coral); outline-offset: -1px; z-index: 3; }
 .selected-courses-table-wrap { overflow-x: auto; margin-top: 13px; border: 1px solid #e1e7e7; border-radius: 6px; }
 .selected-courses-table { width: 100%; border-collapse: collapse; color: var(--navy); font-size: 9px; }
@@ -259,7 +263,11 @@ footer span { margin-top: 3px; color: var(--aqua); font-size: 9px; }
   .add-course { left: 15px; right: 15px; bottom: 14px; }
   .calendar-body { height: 410px; }
   .calendar-event { left: 1px; right: 1px; padding: 2px; }
-  .calendar-event span { display: none; }
+  .calendar-event:not(.calendar-event-session) span { display: none; }
+  .calendar-event-session { min-height: 37px; }
+  .calendar-event-session span { white-space: normal; }
+  .calendar-event-8a { right: calc(50% + 1px); }
+  .calendar-event-8b { left: calc(50% + 1px); }
   footer { align-items: flex-start; flex-direction: column; }
   .footer-brand { align-items: flex-start; flex-direction: column; gap: 14px; }
   .footer-brand img { width: 220px; }
