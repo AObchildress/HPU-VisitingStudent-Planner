@@ -14,6 +14,10 @@ function readIds(value: unknown): string[] {
   return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === "string"))] : [];
 }
 
+function isWaimanaloCampus(campus: string) {
+  return campus.normalize("NFD").toLowerCase().replace(/[^a-z]/g, "") === "waimanalomakapuu";
+}
+
 type Level = "Undergraduate" | "Graduate";
 
 type Meeting = {
@@ -176,7 +180,7 @@ function buildCourses(csv: string, level: Level, details: Map<string, CourseDeta
           : "See course listing",
       term:
         level === "Graduate"
-          ? row[index("Part of Term")]?.trim() || "Spring 2027"
+          ? row[index("Part of Term")]?.trim() || ""
           : "Spring 2027",
       credits: Number.parseFloat(row[index("Credits")] || "0") || 0,
       prerequisite: row[index("Pre-req?")]?.trim() || "",
@@ -243,6 +247,7 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [conflictNotice, setConflictNotice] = useState("");
+  const [travelWarningDismissed, setTravelWarningDismissed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -347,6 +352,12 @@ export default function Home() {
   }, [selected, courses]);
   const chosenCourses = courseGroups.Primary;
   const selectionCount = chosenCourses.length + courseGroups.Alternative.length;
+  const showPartOfTerm = PREFERENCES.some((preference) =>
+    courseGroups[preference].some((course) => course.level === "Graduate"),
+  );
+  const showTravelWarning = !travelWarningDismissed && PREFERENCES.some((preference) =>
+    courseGroups[preference].some((course) => isWaimanaloCampus(course.campus)),
+  );
   const conflicts = useMemo(() => {
     const ids = new Set<string>();
     chosenCourses.forEach((course, index) => {
@@ -376,6 +387,7 @@ export default function Home() {
     if (!alreadySelected) next[preference].push(course.id);
     setSelected(next);
     setDownloadError("");
+    if (!alreadySelected && isWaimanaloCampus(course.campus)) setTravelWarningDismissed(false);
 
     const overlapping = preference === "Primary" && !alreadySelected
       ? chosenCourses.filter((other) => overlaps(course, other))
@@ -421,6 +433,16 @@ export default function Home() {
 
   return (
     <main>
+      <div className="planner-notifications">
+      {showTravelWarning && (
+        <div className="conflict-notification travel-notification" role="alert">
+          <div>
+            <strong>Campus travel warning</strong>
+            <span>Plan for at least 60 minutes between classes on different campuses when traveling to or from Waimānalo/Makapuʻu.</span>
+          </div>
+          <button type="button" onClick={() => setTravelWarningDismissed(true)} aria-label="Dismiss campus travel warning">×</button>
+        </div>
+      )}
       {conflictNotice && (
         <div className="conflict-notification" role="alert" aria-live="assertive">
           <div>
@@ -430,6 +452,7 @@ export default function Home() {
           <button onClick={() => setConflictNotice("")} aria-label="Dismiss conflict notification">×</button>
         </div>
       )}
+      </div>
       <header className="topbar">
         <a className="brand" href="#top" aria-label="HPU course planner home">
           <Image className="brand-logo" src="/hpu-primary-logo.png" alt="Hawai‘i Pacific University" width={1000} height={350} priority />
@@ -514,7 +537,7 @@ export default function Home() {
                       <span key={`${course.id}-meeting-${index}`}><i aria-hidden="true">◷</i>{formatMeeting(meeting)}</span>
                     )) : <span><i aria-hidden="true">◷</i>Meeting time not listed</span>}
                     <span><i aria-hidden="true">⌖</i>{course.campus}</span>
-                    {course.term !== "Spring 2027" && <span><i aria-hidden="true">◫</i>{course.term}</span>}
+                    {course.term && course.term !== "Spring 2027" && <span><i aria-hidden="true">◫</i>{course.term}</span>}
                   </div>
                   {course.corequisite && <p className="coreq"><strong>Co-requisite:</strong> {course.corequisite}</p>}
                   {course.prerequisite && <p className="prereq">Prerequisite note: {course.prerequisite}</p>}
@@ -573,6 +596,7 @@ export default function Home() {
                         <th>Course Code</th>
                         <th>Days</th>
                         <th>Times</th>
+                        {showPartOfTerm && <th scope="col">Part of Term</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -596,6 +620,7 @@ export default function Home() {
                               <div key={`${course.id}-times-${index}`}>{meeting.begin && meeting.end ? `${meeting.begin}–${meeting.end}` : "TBA"}</div>
                             )) : "TBA"}
                           </td>
+                          {showPartOfTerm && <td>{course.level === "Graduate" && course.term ? course.term : "—"}</td>}
                         </tr>
                       ))}
                     </tbody>
