@@ -262,3 +262,23 @@ footer span { margin-top: 3px; color: var(--aqua); font-size: 9px; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
 }
+
+.course-card .course-details { padding: 0; }
+.course-card .coreq, .course-card .prereq { margin: 11px 0 0; }
+.course-actions, .schedule-downloads { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.course-actions .add-course, .schedule-downloads .add-course {
+  position: static;
+  height: auto;
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: 11px;
+}
+.schedule-downloads .add-course { flex: 1 1 155px; }
+.add-course:disabled { opacity: .55; cursor: default; }
+.add-course:disabled:hover { color: var(--ocean); background: transparent; }
+.selected-course-group { margin-top: 17px; }
+.selected-course-group h3 { margin: 0; color: var(--navy); font-size: 13px; }
+.selected-course-group p { margin: 6px 0 0; color: var(--muted); font-size: 11px; }
+.selected-course-group .selected-courses-table-wrap { margin-top: 7px; }
+.schedule-downloads { padding-top: 12px; border-top: 1px solid #e5e9e8; }
+.download-error { color: #8b4a00; font-size: 12px; }

@@ -2,6 +2,17 @@
 
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
+import type { Preference, RequestedCourse } from "./course-pdfs";
+
+const PREFERENCES = ["Primary", "Alternative"] as const;
+type Selections = Record<Preference, string[]>;
+const EMPTY_SELECTIONS: Selections = { Primary: [], Alternative: [] };
+const PLAN_KEY = "hpu-course-plan-spring-2027";
+const FORM_URL = "/hpu-visiting-student-form.pdf";
+
+function readIds(value: unknown): string[] {
+  return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === "string"))] : [];
+}
 
 type Level = "Undergraduate" | "Graduate";
 
@@ -224,7 +235,10 @@ export default function Home() {
   const [query, setQuery] = useState("");
   const [college, setCollege] = useState("All colleges");
   const [campus, setCampus] = useState("All campuses");
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<Selections>(EMPTY_SELECTIONS);
+  const [planLoaded, setPlanLoaded] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const [mobileView, setMobileView] = useState<"courses" | "schedule">("courses");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -266,10 +280,16 @@ export default function Home() {
 
     const storageFrame = window.requestAnimationFrame(() => {
       try {
-        const saved = window.localStorage.getItem("hpu-course-plan-spring-2027");
-        if (saved) setSelected(JSON.parse(saved));
+        const saved = JSON.parse(window.localStorage.getItem(PLAN_KEY) || "null");
+        const primary = readIds(Array.isArray(saved) ? saved : saved?.Primary);
+        setSelected({
+          Primary: primary,
+          Alternative: readIds(saved?.Alternative).filter((id) => !primary.includes(id)),
+        });
       } catch {
         // Keep planning available when browser storage is unavailable.
+      } finally {
+        setPlanLoaded(true);
       }
     });
 
@@ -282,12 +302,13 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    if (!planLoaded) return;
     try {
-      window.localStorage.setItem("hpu-course-plan-spring-2027", JSON.stringify(selected));
+      window.localStorage.setItem(PLAN_KEY, JSON.stringify(selected));
     } catch {
       // The schedule remains usable for the current session.
     }
-  }, [selected]);
+  }, [selected, planLoaded]);
 
   useEffect(() => {
     if (!conflictNotice) return;
@@ -319,10 +340,13 @@ export default function Home() {
             .includes(needle)),
     );
   }, [levelCourses, query, college, campus]);
-  const chosenCourses = useMemo(
-    () => selected.map((id) => courses.find((course) => course.id === id)).filter(Boolean) as Course[],
-    [selected, courses],
-  );
+  const courseGroups = useMemo(() => {
+    const byId = new Map(courses.map((course) => [course.id, course]));
+    const resolve = (ids: string[]) => ids.map((id) => byId.get(id)).filter((course) => course !== undefined);
+    return { Primary: resolve(selected.Primary), Alternative: resolve(selected.Alternative) };
+  }, [selected, courses]);
+  const chosenCourses = courseGroups.Primary;
+  const selectionCount = chosenCourses.length + courseGroups.Alternative.length;
   const conflicts = useMemo(() => {
     const ids = new Set<string>();
     chosenCourses.forEach((course, index) => {
@@ -343,26 +367,56 @@ export default function Home() {
     setCampus("All campuses");
   }
 
-  function toggleCourse(course: Course) {
-    setSelected((current) => {
-      if (current.includes(course.id)) {
-        return current.filter((id) => id !== course.id);
+  function toggleCourse(course: Course, preference: Preference) {
+    const alreadySelected = selected[preference].includes(course.id);
+    const next: Selections = {
+      Primary: selected.Primary.filter((id) => id !== course.id),
+      Alternative: selected.Alternative.filter((id) => id !== course.id),
+    };
+    if (!alreadySelected) next[preference].push(course.id);
+    setSelected(next);
+    setDownloadError("");
+
+    const overlapping = preference === "Primary" && !alreadySelected
+      ? chosenCourses.filter((other) => overlaps(course, other))
+      : [];
+    setConflictNotice(overlapping.length
+      ? `${course.code} overlaps with ${overlapping.map((item) => item.code).join(", ")}. Choose a different section or adjust your schedule.`
+      : "");
+  }
+
+  async function downloadPdf(kind: "form" | "descriptions") {
+    const requests: RequestedCourse[] = PREFERENCES.flatMap((preference) =>
+      courseGroups[preference].map((course) => ({ ...course, preference })),
+    );
+    if (!requests.length) return;
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      const { createCourseRequestPdf, createCourseDescriptionsPdf } = await import("./course-pdfs");
+      let pdf: Uint8Array;
+      if (kind === "form") {
+        const response = await fetch(FORM_URL);
+        if (!response.ok) throw new Error("Form template could not be loaded");
+        pdf = await createCourseRequestPdf(await response.arrayBuffer(), requests);
+      } else {
+        pdf = await createCourseDescriptionsPdf(requests);
       }
-
-      const overlappingCourses = current
-        .map((id) => courses.find((item) => item.id === id))
-        .filter((item): item is Course => Boolean(item))
-        .filter((item) => overlaps(course, item));
-
-      if (overlappingCourses.length > 0) {
-        const conflictingCodes = overlappingCourses.map((item) => item.code).join(", ");
-        setConflictNotice(
-          `${course.code} overlaps with ${conflictingCodes}. Choose a different section or adjust your schedule.`,
-        );
-      }
-
-      return [...current, course.id];
-    });
+      const buffer = new Uint8Array(pdf.byteLength);
+      buffer.set(pdf);
+      const url = URL.createObjectURL(new Blob([buffer.buffer], { type: "application/pdf" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = kind === "form" ? "HPU-Visiting-Student-Form.pdf" : "HPU-Course-Descriptions.pdf";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch {
+      setDownloadError("The PDF could not be created. Please try again.");
+    } finally {
+      setDownloading(false);
+    }
   }
 
   return (
@@ -397,7 +451,7 @@ export default function Home() {
 
       <div className="mobile-switch" aria-label="Choose planner view">
         <button className={mobileView === "courses" ? "active" : ""} onClick={() => setMobileView("courses")}>Courses</button>
-        <button className={mobileView === "schedule" ? "active" : ""} onClick={() => setMobileView("schedule")}>My schedule <span>{selected.length}</span></button>
+        <button className={mobileView === "schedule" ? "active" : ""} onClick={() => setMobileView("schedule")}>My schedule <span>{selectionCount}</span></button>
       </div>
 
       <section className="planner">
@@ -444,7 +498,7 @@ export default function Home() {
               <div className="empty-results"><strong>No courses found.</strong><span>Try a different search or filter.</span></div>
             )}
             {visibleCourses.map((course) => {
-              const isSelected = selected.includes(course.id);
+              const isSelected = PREFERENCES.some((preference) => selected[preference].includes(course.id));
               return (
                 <article className={`course-card ${isSelected ? "selected" : ""}`} key={course.id}>
                   <div className="course-topline">
@@ -464,9 +518,16 @@ export default function Home() {
                   </div>
                   {course.corequisite && <p className="coreq"><strong>Co-requisite:</strong> {course.corequisite}</p>}
                   {course.prerequisite && <p className="prereq">Prerequisite note: {course.prerequisite}</p>}
-                  <button className="add-course" onClick={() => toggleCourse(course)} aria-pressed={isSelected}>
-                    <span>{isSelected ? "✓" : "+"}</span>{isSelected ? "Added to schedule" : "Add to schedule"}
-                  </button>
+                  <div className="course-actions">
+                    {PREFERENCES.map((preference) => {
+                      const added = selected[preference].includes(course.id);
+                      return (
+                        <button key={preference} className="add-course" onClick={() => toggleCourse(course, preference)} aria-pressed={added} disabled={!planLoaded}>
+                          {added ? `✓ Added to ${preference} Courses` : `Add to ${preference} Courses`}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </article>
               );
             })}
@@ -477,11 +538,12 @@ export default function Home() {
           <div className="schedule-card">
             <div className="section-heading schedule-heading">
               <div><h2>Your weekly schedule</h2></div>
-              {selected.length > 0 && <button className="clear" onClick={() => { setSelected([]); setConflictNotice(""); }}>Clear all</button>}
+              {selectionCount > 0 && <button className="clear" onClick={() => { setSelected(EMPTY_SELECTIONS); setConflictNotice(""); setDownloadError(""); }}>Clear all</button>}
             </div>
             <div className="schedule-summary">
-              <span><strong>{selected.length}</strong> {selected.length === 1 ? "course" : "courses"}</span>
-              <span><strong>{totalCredits}</strong> credits</span>
+              <span><strong>{chosenCourses.length}</strong> primary</span>
+              <span><strong>{totalCredits}</strong> primary credits</span>
+              <span><strong>{courseGroups.Alternative.length}</strong> alternative</span>
               {conflicts.size > 0 && <span className="conflict-count"><strong>{conflicts.size}</strong> in conflict</span>}
             </div>
 
@@ -489,7 +551,7 @@ export default function Home() {
               <div className="empty-schedule">
                 <div className="mini-calendar" aria-hidden="true"><span /><span /><span /><span /><span /><span /></div>
                 <h3>Your week is wide open</h3>
-                <p>Add a course and it will appear here on your calendar.</p>
+                <p>Add a primary course to see it on your calendar.</p>
               </div>
             ) : (
               <>
@@ -497,6 +559,12 @@ export default function Home() {
                   <div className="conflict-banner"><strong>Schedule conflict</strong><span>Courses outlined in coral overlap.</span></div>
                 )}
                 <WeeklyCalendar courses={chosenCourses} conflictIds={conflicts} />
+              </>
+            )}
+            {PREFERENCES.map((preference) => (
+              <section className="selected-course-group" key={preference}>
+                <h3>{preference} Courses</h3>
+                {courseGroups[preference].length ? (
                 <div className="selected-courses-table-wrap">
                   <table className="selected-courses-table">
                     <thead>
@@ -508,14 +576,14 @@ export default function Home() {
                       </tr>
                     </thead>
                     <tbody>
-                      {chosenCourses.map((course, index) => (
+                      {courseGroups[preference].map((course, index) => (
                         <tr key={course.id}>
                           <td>{course.crn || "—"}</td>
                           <td>
                             <span className="selected-course-code">
-                              <span className="color-dot" style={{ background: PALETTES[index % PALETTES.length][0] }} />
+                              {preference === "Primary" && <span className="color-dot" style={{ background: PALETTES[index % PALETTES.length][0] }} />}
                               <strong>{course.code}</strong>
-                              <button onClick={() => toggleCourse(course)} aria-label={`Remove ${course.code}`}>×</button>
+                              <button onClick={() => toggleCourse(course, preference)} aria-label={`Remove ${course.code} CRN ${course.crn} from ${preference} Courses`}>×</button>
                             </span>
                           </td>
                           <td>
@@ -533,8 +601,15 @@ export default function Home() {
                     </tbody>
                   </table>
                 </div>
-              </>
-            )}
+                ) : <p>No {preference.toLowerCase()} courses selected.</p>}
+              </section>
+            ))}
+            <div className="schedule-downloads">
+              <button className="add-course" disabled={!selectionCount || downloading} onClick={() => void downloadPdf("form")}>Download HPU Visiting Student Form</button>
+              <button className="add-course" disabled={!selectionCount || downloading} onClick={() => void downloadPdf("descriptions")}>Download Course Descriptions PDF</button>
+            </div>
+            {downloading && <p role="status" className="planner-note">Preparing PDF…</p>}
+            {downloadError && <p role="alert" className="download-error">{downloadError}</p>}
             <p className="planner-note">This planner does not register you for classes. Course availability and details may change.</p>
           </div>
         </aside>
